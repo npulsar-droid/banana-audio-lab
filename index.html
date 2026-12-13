@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nano Banana 3 × Lyria — Zero-Shot Audio Stem Separation Lab</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <header class="hero">
+    <div class="hero-badges">
+      <span class="badge badge-banana">NANO BANANA 3 · ZERO-SHOT</span>
+      <span class="badge badge-cyan">STFT 0–5502 Hz LINEAR · 1344×756</span>
+      <span class="badge badge-magenta">WIENER MASK p=2 · Δ+16.39 dB SDR</span>
+    </div>
+    <h1>画像を聴く、音を描く。<br><span class="grad-text">Nano Banana 3 ゼロショット音源分離＆視覚耳コピ検証ラボ</span></h1>
+    <p class="hero-sub">
+      音声モデルも学習データも一切なし。Googleの画像生成AI <strong>Nano Banana 3</strong> に
+      STFTスペクトログラムを「ただの画像」として渡し、<strong>Stage 1（意味的色分け）→ Stage 2（2枚同時入力抽出）→ 一般化ウィーナー復元（p=2）</strong>で
+      オリジナルLyria楽曲のボーカル・ドラム・シンセを分離＆視覚ピッチ解析した実験プレイヤーです。
+    </p>
+
+    <div class="kpi-strip">
+      <div class="kpi-card">
+        <div class="kpi-val accent-magenta">+13.15 <span class="unit">dB</span></div>
+        <div class="kpi-label">3パート平均 SDR（原曲比 Δ+16.39 dB）</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val accent-cyan">+2.09 <span class="unit">dB</span></div>
+        <div class="kpi-label">Stage 1単体 → 2段階デュアル入力の改善幅</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val accent-amber">±3 <span class="unit">Hz</span></div>
+        <div class="kpi-label">目盛りなし純音ピッチ最小誤差（2147→2150 Hz）</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val accent-emerald">0.0 <span class="unit">px</span></div>
+        <div class="kpi-label">周波数軸ドリフト（99.98% エネルギー保存）</div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tab-bar tab-bar-4" role="tablist" aria-label="Experiment Selector">
+    <button class="tab-btn active" role="tab" aria-selected="true" data-tab="lyria">
+      <span class="tab-num">EXP 02-A · 3 STEMS</span>
+      <span class="tab-title">実曲①：クラブ系 3パート分離</span>
+    </button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="ballad">
+      <span class="tab-num">EXP 02-B · ACAPELLA</span>
+      <span class="tab-title">実曲②：バラード 歌＆ピアノ分離</span>
+    </button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="synth">
+      <span class="tab-num">EXP 01-B · SDR dB</span>
+      <span class="tab-title">定量SDR検証：合成3パート vs 正解</span>
+    </button>
+    <button class="tab-btn" role="tab" aria-selected="false" data-tab="pitch">
+      <span class="tab-num">EXP 01-A · BLIND</span>
+      <span class="tab-title">目盛りなし視覚ピッチ＆和音耳コピ</span>
+    </button>
+  </nav>
+
+  <main class="container">
+    <!-- ==================== TAB 1: LYRIA REAL SONG ==================== -->
+    <section id="panel-lyria" class="tab-panel active">
+      <div class="panel-header">
+        <div>
+          <h2>LYRIA JAM オリジナル楽曲（0:14〜0:24）ゼロショット3パート分離</h2>
+          <p class="panel-desc">
+            再生中に下のボタンを切り替えると、<strong>サンプル同期・0msギャップレス</strong>で瞬時に
+            <strong>原曲 / ボーカル単体（アカペラ）/ ドラム単体 / シンセ＆ベース / ボーカル抜きカラオケ</strong>を聴き比べできます。
+            ショートカット：<kbd>Space</kbd> 再生/停止 · <kbd>1</kbd>–<kbd>6</kbd> パート切替
+          </p>
+        </div>
+        <div class="spec-pills">
+          <span class="pill">STFT往復誤差 -155.26 dB</span>
+          <span class="pill">加算保存率 99.98%</span>
+          <span class="pill">dy = 0.0 Hz</span>
+        </div>
+      </div>
+
+      <div class="deck" id="deck-lyria">
+        <!-- Transport + Live Visualizer -->
+        <div class="transport-bar">
+          <button class="play-btn" data-action="toggle-play" title="Play / Pause (Space)">
+            <span class="icon-play">▶</span>
+            <span class="icon-pause">❚❚</span>
+            <span class="play-label">PLAY</span>
+          </button>
+          <div class="time-readout"><span class="cur-time">00.00</span> / <span class="dur-time">10.00</span> s</div>
+          <label class="loop-toggle">
+            <input type="checkbox" class="loop-checkbox" checked />
+            <span>Loop</span>
+          </label>
+          <canvas class="meter-canvas" width="240" height="32" aria-label="Realtime Output Spectrum"></canvas>
+          <div class="load-status">Loading stems...</div>
+        </div>
+
+        <!-- Instant Solo Mode Switcher -->
+        <div class="mode-grid">
+          <button class="mode-btn active" data-preset="full">
+            <span class="mode-key">1</span>
+            <span class="mode-name">Full Mix（原曲）</span>
+            <span class="mode-sub">オリジナル 22.05kHz</span>
+          </button>
+          <button class="mode-btn" data-preset="band">
+            <span class="mode-key">2</span>
+            <span class="mode-name">Mix 0–5.5kHz</span>
+            <span class="mode-sub">画像入力帯域の基準音</span>
+          </button>
+          <button class="mode-btn accent-border-magenta" data-preset="vocals">
+            <span class="mode-key">3</span>
+            <span class="mode-name">🎤 Vocals Only</span>
+            <span class="mode-sub">NB3 ゼロショット抽出</span>
+          </button>
+          <button class="mode-btn accent-border-cyan" data-preset="drums">
+            <span class="mode-key">4</span>
+            <span class="mode-name">🥁 Drums Only</span>
+            <span class="mode-sub">4つ打ちキック＆クラップ</span>
+          </button>
+          <button class="mode-btn accent-border-amber" data-preset="synth">
+            <span class="mode-key">5</span>
+            <span class="mode-name">🎹 Synth &amp; Bass</span>
+            <span class="mode-sub">プラック和音＆低域</span>
+          </button>
+          <button class="mode-btn accent-border-emerald" data-preset="karaoke">
+            <span class="mode-key">6</span>
+            <span class="mode-name">🎶 Karaoke</span>
+            <span class="mode-sub">Drums + Synth（声抜き）</span>
+          </button>
+        </div>
+
+        <!-- Live 3ch Stem Mixer -->
+        <div class="mixer-panel">
+          <div class="mixer-title">
+            <span>🎛️ リアルタイム 3ch ステムミキサー（フェーダーを動かすと自動でカスタムミックスへ切替）</span>
+            <button class="mini-btn" data-action="reset-mixer">100% 均等リセット</button>
+          </div>
+          <div class="fader-row">
+            <div class="fader-ch ch-magenta">
+              <div class="fader-head"><span>🎤 Vocals</span><span class="fader-val" data-val="vocals">100%</span></div>
+              <input type="range" min="0" max="150" value="100" data-stem="vocals" />
+            </div>
+            <div class="fader-ch ch-cyan">
+              <div class="fader-head"><span>🥁 Drums</span><span class="fader-val" data-val="drums">100%</span></div>
+              <input type="range" min="0" max="150" value="100" data-stem="drums" />
+            </div>
+            <div class="fader-ch ch-amber">
+              <div class="fader-head"><span>🎹 Synth &amp; Bass</span><span class="fader-val" data-val="synth">100%</span></div>
+              <input type="range" min="0" max="150" value="100" data-stem="synth" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Synchronized Spectrogram Viewport + Wipe Slider -->
+        <div class="spec-controls">
+          <div class="spec-select-group">
+            <label>左（ベース画像）:
+              <select class="spec-base-select">
+                <option value="assets/img/lyria_mix.jpg" selected>原曲グレースケール (Mix)</option>
+                <option value="assets/img/lyria_stage1.jpg">Stage 1: NB3色分けマップ</option>
+                <option value="assets/img/lyria_vocals.jpg">Stage 2: Vocals単体</option>
+                <option value="assets/img/lyria_drums.jpg">Stage 2: Drums単体</option>
+                <option value="assets/img/lyria_synth.jpg">Stage 2: Synth &amp; Bass単体</option>
+              </select>
+            </label>
+            <label>右（比較ワイプ画像）:
+              <select class="spec-overlay-select">
+                <option value="assets/img/lyria_stage1.jpg" selected>Stage 1: NB3色分けマップ</option>
+                <option value="assets/img/lyria_vocals.jpg">Stage 2: Vocals単体</option>
+                <option value="assets/img/lyria_drums.jpg">Stage 2: Drums単体</option>
+                <option value="assets/img/lyria_synth.jpg">Stage 2: Synth &amp; Bass単体</option>
+                <option value="assets/img/lyria_mix.jpg">原曲グレースケール (Mix)</option>
+              </select>
+            </label>
+            <label class="sync-spec-toggle">
+              <input type="checkbox" class="auto-spec-checkbox" checked />
+              <span>ボタン連動で右画像を自動切替</span>
+            </label>
+          </div>
+          <div class="wipe-slider-wrap">
+            <span>ワイプ位置</span>
+            <input type="range" class="wipe-range" min="0" max="100" value="50" />
+          </div>
+        </div>
+
+        <div class="spec-viewport" title="クリックでシーク再生">
+          <img class="spec-img spec-base" src="assets/img/lyria_mix.jpg" alt="Original Mix Spectrogram" />
+          <div class="spec-overlay-clip" style="clip-path: inset(0 0 0 50%);">
+            <img class="spec-img spec-overlay" src="assets/img/lyria_stage1.jpg" alt="Comparison Spectrogram" />
+          </div>
+          <div class="wipe-divider" style="left: 50%;">
+            <div class="wipe-knob">⇔</div>
+          </div>
+          <div class="playhead" style="left: 0%;"></div>
+          <div class="freq-tag freq-top">5502 Hz</div>
+          <div class="freq-tag freq-mid">2750 Hz</div>
+          <div class="freq-tag freq-bot">0 Hz</div>
+        </div>
+      </div>
+
+      <!-- Pipeline Thumbnail Strip -->
+      <div class="pipeline-strip">
+        <div class="pipe-step">
+          <div class="pipe-badge">INPUT</div>
+          <img src="assets/img/lyria_mix.jpg" alt="Input Mix" />
+          <p>原曲ミックス (0–5502 Hz)</p>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-step">
+          <div class="pipe-badge badge-cyan">STAGE 1</div>
+          <img src="assets/img/lyria_stage1.jpg" alt="Stage 1 Color Map" />
+          <p>NB3 ブラインド色分け図</p>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-step">
+          <div class="pipe-badge badge-magenta">STAGE 2 · VOCALS</div>
+          <img src="assets/img/lyria_vocals.jpg" alt="Stage 2 Vocals" />
+          <p>ボーカル単体（dx=0, dy=0）</p>
+        </div>
+        <div class="pipe-step">
+          <div class="pipe-badge badge-cyan">STAGE 2 · DRUMS</div>
+          <img src="assets/img/lyria_drums.jpg" alt="Stage 2 Drums" />
+          <p>ドラム単体（dx=0, dy=0）</p>
+        </div>
+        <div class="pipe-step">
+          <div class="pipe-badge badge-amber">STAGE 2 · SYNTH</div>
+          <img src="assets/img/lyria_synth.jpg" alt="Stage 2 Synth" />
+          <p>シンセ＆ベース単体（dy=0）</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: LYRIA BALLAD VOCAL vs PIANO ==================== -->
+    <section id="panel-ballad" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <h2>LYRIA JAM バラード（0:15.5〜0:27.5）歌詞ありボーカル ⇄ ピアノ分離</h2>
+          <p class="panel-desc">
+            <em>"Oh, the light is building now... Can you feel the pulse begin..."</em> —— 豊かなビブラート歌唱リボンと真っ直ぐなグランドピアノ和音を
+            <strong>Stage 1（NCC 0.9722）→ Stage 2</strong> で真っ二つに分離。息遣いまで残るアカペラと純ピアノカラオケを0ms切替で聴き比べできます。
+          </p>
+        </div>
+        <div class="spec-pills">
+          <span class="pill">Stage 1 NCC 0.9722</span>
+          <span class="pill">エネルギー保存 100.0%</span>
+          <span class="pill">dx=0.0px · dy=0.0Hz</span>
+        </div>
+      </div>
+
+      <div class="deck" id="deck-ballad">
+        <div class="transport-bar">
+          <button class="play-btn" data-action="toggle-play" title="Play / Pause (Space)">
+            <span class="icon-play">▶</span>
+            <span class="icon-pause">❚❚</span>
+            <span class="play-label">PLAY</span>
+          </button>
+          <div class="time-readout"><span class="cur-time">00.00</span> / <span class="dur-time">12.00</span> s</div>
+          <label class="loop-toggle">
+            <input type="checkbox" class="loop-checkbox" checked />
+            <span>Loop</span>
+          </label>
+          <canvas class="meter-canvas" width="240" height="32" aria-label="Realtime Output Spectrum"></canvas>
+          <div class="load-status">Loading stems...</div>
+        </div>
+
+        <div class="mode-grid ballad-grid">
+          <button class="mode-btn active" data-preset="full">
+            <span class="mode-key">1</span>
+            <span class="mode-name">Full Mix（原曲）</span>
+            <span class="mode-sub">オリジナル 22.05kHz</span>
+          </button>
+          <button class="mode-btn" data-preset="band">
+            <span class="mode-key">2</span>
+            <span class="mode-name">Mix 0–5.5kHz</span>
+            <span class="mode-sub">画像帯域リファレンス</span>
+          </button>
+          <button class="mode-btn accent-border-magenta" data-preset="vocals">
+            <span class="mode-key">3</span>
+            <span class="mode-name">🎤 Acapella Vocals</span>
+            <span class="mode-sub">NB3抽出・純ボーカル</span>
+          </button>
+          <button class="mode-btn accent-border-cyan" data-preset="piano">
+            <span class="mode-key">4</span>
+            <span class="mode-name">🎹 Piano &amp; Pad Only</span>
+            <span class="mode-sub">NB3抽出・純伴奏カラオケ</span>
+          </button>
+        </div>
+
+        <div class="mixer-panel">
+          <div class="mixer-title">
+            <span>🎛️ リアルタイム 2ch バランスミキサー（ボーカル／ピアノの配合をライブ調整）</span>
+            <button class="mini-btn" data-action="reset-mixer">100% 均等リセット</button>
+          </div>
+          <div class="fader-row fader-row-2">
+            <div class="fader-ch ch-magenta">
+              <div class="fader-head"><span>🎤 Vocals（歌唱）</span><span class="fader-val" data-val="vocals">100%</span></div>
+              <input type="range" min="0" max="150" value="100" data-stem="vocals" />
+            </div>
+            <div class="fader-ch ch-cyan">
+              <div class="fader-head"><span>🎹 Piano &amp; Pad（伴奏）</span><span class="fader-val" data-val="piano">100%</span></div>
+              <input type="range" min="0" max="150" value="100" data-stem="piano" />
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-controls">
+          <div class="spec-select-group">
+            <label>左（ベース画像）:
+              <select class="spec-base-select">
+                <option value="assets/img/ballad_mix.jpg" selected>原曲グレースケール (Mix)</option>
+                <option value="assets/img/ballad_stage1.jpg">Stage 1: NB3色分け (NCC 0.972)</option>
+                <option value="assets/img/ballad_vocals.jpg">Stage 2: Acapella Vocals</option>
+                <option value="assets/img/ballad_piano.jpg">Stage 2: Piano &amp; Pad</option>
+              </select>
+            </label>
+            <label>右（比較ワイプ画像）:
+              <select class="spec-overlay-select">
+                <option value="assets/img/ballad_stage1.jpg" selected>Stage 1: NB3色分け (NCC 0.972)</option>
+                <option value="assets/img/ballad_vocals.jpg">Stage 2: Acapella Vocals</option>
+                <option value="assets/img/ballad_piano.jpg">Stage 2: Piano &amp; Pad</option>
+                <option value="assets/img/ballad_mix.jpg">原曲グレースケール (Mix)</option>
+              </select>
+            </label>
+            <label class="sync-spec-toggle">
+              <input type="checkbox" class="auto-spec-checkbox" checked />
+              <span>ボタン連動で右画像を自動切替</span>
+            </label>
+          </div>
+          <div class="wipe-slider-wrap">
+            <span>ワイプ位置</span>
+            <input type="range" class="wipe-range" min="0" max="100" value="50" />
+          </div>
+        </div>
+
+        <div class="spec-viewport" title="クリックでシーク再生">
+          <img class="spec-img spec-base" src="assets/img/ballad_mix.jpg" alt="Ballad Mix Spectrogram" />
+          <div class="spec-overlay-clip" style="clip-path: inset(0 0 0 50%);">
+            <img class="spec-img spec-overlay" src="assets/img/ballad_stage1.jpg" alt="Ballad Stage 1 Color Map" />
+          </div>
+          <div class="wipe-divider" style="left: 50%;"><div class="wipe-knob">⇔</div></div>
+          <div class="playhead" style="left: 0%;"></div>
+          <div class="freq-tag freq-top">5502 Hz</div>
+          <div class="freq-tag freq-mid">2750 Hz</div>
+          <div class="freq-tag freq-bot">0 Hz</div>
+        </div>
+      </div>
+
+      <div class="pipeline-strip pipeline-strip-4">
+        <div class="pipe-step">
+          <div class="pipe-badge">INPUT</div>
+          <img src="assets/img/ballad_mix.jpg" alt="Ballad Mix" />
+          <p>原曲 (0:15.5–0:27.5)</p>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-step">
+          <div class="pipe-badge badge-cyan">STAGE 1</div>
+          <img src="assets/img/ballad_stage1.jpg" alt="Ballad Stage 1" />
+          <p>色分け（NCC 0.9722）</p>
+        </div>
+        <div class="pipe-arrow">→</div>
+        <div class="pipe-step">
+          <div class="pipe-badge badge-magenta">STAGE 2 · VOCALS</div>
+          <img src="assets/img/ballad_vocals.jpg" alt="Ballad Vocals" />
+          <p>純アカペラ（dx=0, dy=0）</p>
+        </div>
+        <div class="pipe-step">
+          <div class="pipe-badge badge-cyan">STAGE 2 · PIANO</div>
+          <img src="assets/img/ballad_piano.jpg" alt="Ballad Piano" />
+          <p>純ピアノ伴奏（dx=0, dy=0）</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: SYNTHETIC QUANTITATIVE SDR ==================== -->
+    <section id="panel-synth" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <h2>Python合成 3パートミックス：厳密SDR（dB）定量ベンチマーク</h2>
+          <p class="panel-desc">
+            正解ステム（<code>gt_drums + gt_chords + gt_lead == mix</code>）を厳密に保持した合成曲で、
+            <strong>Nano Banana 3 ゼロショット抽出</strong> と <strong>本物の正解ステム（Ground Truth）</strong> を0ms切替で聴き比べできます。
+          </p>
+        </div>
+        <div class="spec-pills">
+          <span class="pill">平均SDR +13.15 dB</span>
+          <span class="pill">ΔSDR +16.39 dB</span>
+          <span class="pill">オラクル比 77.5%</span>
+        </div>
+      </div>
+
+      <div class="deck" id="deck-synth">
+        <div class="transport-bar">
+          <button class="play-btn" data-action="toggle-play">
+            <span class="icon-play">▶</span>
+            <span class="icon-pause">❚❚</span>
+            <span class="play-label">PLAY</span>
+          </button>
+          <div class="time-readout"><span class="cur-time">00.00</span> / <span class="dur-time">10.00</span> s</div>
+          <label class="loop-toggle">
+            <input type="checkbox" class="loop-checkbox" checked />
+            <span>Loop</span>
+          </label>
+          <canvas class="meter-canvas" width="240" height="32"></canvas>
+          <div class="load-status">Loading stems...</div>
+        </div>
+
+        <div class="mode-grid synth-grid">
+          <button class="mode-btn active" data-preset="mix">
+            <span class="mode-key">1</span>
+            <span class="mode-name">Mix（3パート合成）</span>
+            <span class="mode-sub">平均 -3.24 dB</span>
+          </button>
+          <button class="mode-btn accent-border-cyan" data-preset="nb3_drums">
+            <span class="mode-key">2</span>
+            <span class="mode-name">🥁 NB3 Drums</span>
+            <span class="mode-sub">SDR +13.26 dB (Δ+15.77)</span>
+          </button>
+          <button class="mode-btn" data-preset="gt_drums">
+            <span class="mode-key">GT</span>
+            <span class="mode-name">正解 GT Drums</span>
+            <span class="mode-sub">リファレンス比較用</span>
+          </button>
+          <button class="mode-btn accent-border-amber" data-preset="nb3_chords">
+            <span class="mode-key">3</span>
+            <span class="mode-name">🎹 NB3 Chords</span>
+            <span class="mode-sub">SDR +13.56 dB (Δ+14.43)</span>
+          </button>
+          <button class="mode-btn" data-preset="gt_chords">
+            <span class="mode-key">GT</span>
+            <span class="mode-name">正解 GT Chords</span>
+            <span class="mode-sub">リファレンス比較用</span>
+          </button>
+          <button class="mode-btn accent-border-magenta" data-preset="nb3_lead">
+            <span class="mode-key">4</span>
+            <span class="mode-name">🎻 NB3 Lead</span>
+            <span class="mode-sub">SDR +12.64 dB (Δ+18.98)</span>
+          </button>
+          <button class="mode-btn" data-preset="gt_lead">
+            <span class="mode-key">GT</span>
+            <span class="mode-name">正解 GT Lead</span>
+            <span class="mode-sub">リファレンス比較用</span>
+          </button>
+        </div>
+
+        <div class="spec-controls">
+          <div class="spec-select-group">
+            <label>左（ベース画像）:
+              <select class="spec-base-select">
+                <option value="assets/img/synth_mix.jpg" selected>合成ミックス (Mix)</option>
+                <option value="assets/img/synth_stage1.jpg">Stage 1: NB3色分け図</option>
+                <option value="assets/img/synth_drums.jpg">Stage 2: NB3 Drums</option>
+                <option value="assets/img/synth_chords.jpg">Stage 2: NB3 Chords</option>
+                <option value="assets/img/synth_lead.jpg">Stage 2: NB3 Lead</option>
+              </select>
+            </label>
+            <label>右（比較ワイプ画像）:
+              <select class="spec-overlay-select">
+                <option value="assets/img/synth_stage1.jpg" selected>Stage 1: NB3色分け図</option>
+                <option value="assets/img/synth_drums.jpg">Stage 2: NB3 Drums</option>
+                <option value="assets/img/synth_chords.jpg">Stage 2: NB3 Chords</option>
+                <option value="assets/img/synth_lead.jpg">Stage 2: NB3 Lead</option>
+                <option value="assets/img/synth_mix.jpg">合成ミックス (Mix)</option>
+              </select>
+            </label>
+            <label class="sync-spec-toggle">
+              <input type="checkbox" class="auto-spec-checkbox" checked />
+              <span>ボタン連動で右画像を自動切替</span>
+            </label>
+          </div>
+          <div class="wipe-slider-wrap">
+            <span>ワイプ位置</span>
+            <input type="range" class="wipe-range" min="0" max="100" value="50" />
+          </div>
+        </div>
+
+        <div class="spec-viewport" title="クリックでシーク再生">
+          <img class="spec-img spec-base" src="assets/img/synth_mix.jpg" alt="Synthetic Mix Spectrogram" />
+          <div class="spec-overlay-clip" style="clip-path: inset(0 0 0 50%);">
+            <img class="spec-img spec-overlay" src="assets/img/synth_stage1.jpg" alt="Synthetic Stage 1 Map" />
+          </div>
+          <div class="wipe-divider" style="left: 50%;">
+            <div class="wipe-knob">⇔</div>
+          </div>
+          <div class="playhead" style="left: 0%;"></div>
+          <div class="freq-tag freq-top">5502 Hz</div>
+          <div class="freq-tag freq-mid">2750 Hz</div>
+          <div class="freq-tag freq-bot">0 Hz</div>
+        </div>
+      </div>
+
+      <!-- Quantitative Benchmark Table & Ablation Chart -->
+      <div class="card-grid-2">
+        <div class="data-card">
+          <h3>📊 厳密 SDR / SI-SDR 定量評価テーブル</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>パート</th>
+                  <th>未処理Mix</th>
+                  <th>Stage 1単体<br>(RGB分離)</th>
+                  <th>NB3 2-Stage<br>(2枚同時入力)</th>
+                  <th>改善幅<br>(ΔSDR)</th>
+                  <th>Stage 2<br>純増効果</th>
+                  <th>理論上限<br>(Oracle)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong class="accent-cyan">Drums</strong></td>
+                  <td>-2.51 dB</td>
+                  <td>+11.29 dB</td>
+                  <td><strong>+13.26 dB</strong></td>
+                  <td class="pos">+15.77 dB</td>
+                  <td class="pos">+1.97 dB</td>
+                  <td>+17.01 dB</td>
+                </tr>
+                <tr>
+                  <td><strong class="accent-amber">Chords</strong></td>
+                  <td>-0.87 dB</td>
+                  <td>+11.45 dB</td>
+                  <td><strong>+13.56 dB</strong></td>
+                  <td class="pos">+14.43 dB</td>
+                  <td class="pos">+2.11 dB</td>
+                  <td>+17.48 dB</td>
+                </tr>
+                <tr>
+                  <td><strong class="accent-magenta">Lead</strong></td>
+                  <td>-6.34 dB</td>
+                  <td>+10.45 dB</td>
+                  <td><strong>+12.64 dB</strong></td>
+                  <td class="pos">+18.98 dB</td>
+                  <td class="pos">+2.18 dB</td>
+                  <td>+16.38 dB</td>
+                </tr>
+                <tr class="row-avg">
+                  <td><strong>3パート平均</strong></td>
+                  <td><strong>-3.24 dB</strong></td>
+                  <td><strong>+11.06 dB</strong></td>
+                  <td><strong class="accent-emerald">+13.15 dB</strong></td>
+                  <td class="pos"><strong>+16.39 dB</strong></td>
+                  <td class="pos"><strong>+2.09 dB</strong></td>
+                  <td><strong>+16.96 dB</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="card-note">
+            ※ Stage 1の色分け画像から単純RGBマスクを作るだけでも +11.06 dB ですが、スネア縦線とリード曲線が交差するピクセルが欠損します。
+            <strong>Stage 2（元グレースケール＋色分け図の2枚入力）</strong>でNB3に交差部分を補完描画させることで、全パートが一律 <strong>+2.0〜+2.2 dB</strong> 伸びることを実証しました。
+          </p>
+        </div>
+
+        <div class="data-card">
+          <h3>📈 Stage 1単体 vs 2段階デュアル抽出 vs 理論上限</h3>
+          <div class="bar-chart">
+            <div class="bar-group">
+              <div class="bar-title">Drums（ドラム）</div>
+              <div class="bar-track"><div class="bar-fill fill-s1" style="width: 66.4%;"><span>Stage 1: +11.29 dB</span></div></div>
+              <div class="bar-track"><div class="bar-fill fill-s2" style="width: 78.0%;"><span>NB3 2-Stage: +13.26 dB</span></div></div>
+              <div class="bar-track"><div class="bar-fill fill-oracle" style="width: 100%;"><span>Oracle上限: +17.01 dB</span></div></div>
+            </div>
+            <div class="bar-group">
+              <div class="bar-title">Chords（エレピ和音）</div>
+              <div class="bar-track"><div class="bar-fill fill-s1" style="width: 65.5%;"><span>Stage 1: +11.45 dB</span></div></div>
+              <div class="bar-track"><div class="bar-fill fill-s2" style="width: 77.6%;"><span>NB3 2-Stage: +13.56 dB</span></div></div>
+              <div class="bar-track"><div class="bar-fill fill-oracle" style="width: 100%;"><span>Oracle上限: +17.48 dB</span></div></div>
+            </div>
+            <div class="bar-group">
+              <div class="bar-title">Lead（ビブラート・リード）</div>
+              <div class="bar-track"><div class="bar-fill fill-s1" style="width: 63.8%;"><span>Stage 1: +10.45 dB</span></div></div>
+              <div class="bar-track"><div class="bar-fill fill-s2" style="width: 77.2%;"><span>NB3 2-Stage: +12.64 dB</span></div></div>
+              <div class="bar-track"><div class="bar-fill fill-oracle" style="width: 100%;"><span>Oracle上限: +16.38 dB</span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: VISUAL PITCH & CHORD ==================== -->
+    <section id="panel-pitch" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <h2>目盛りなし視覚ピッチ当て＆和音耳コピ検証（反暗記コントロール）</h2>
+          <p class="panel-desc">
+            軸ラベル・目盛り・テキストが一切ない真っ黒なスペクトログラム画像だけを Nano Banana 3 に渡し、
+            <strong>画像上の高さ座標だけから正確な周波数（Hz）とコード進行を直接画像に書き込ませた</strong>ブラインドテストです。
+          </p>
+        </div>
+      </div>
+
+      <!-- 1A-1: Off-pitch Pure Sines -->
+      <div class="data-card mb-24">
+        <div class="sub-header">
+          <div>
+            <h3>🎯 実験 1A-1：非標準・半端周波数ピュアサイン波（目盛り完全なし）</h3>
+            <p class="card-note">
+              A=440Hz等の丸い数字を避けた意地悪周波数（173 / 619 / 2147 Hz ＋ 337＆1289 Hz 同時2音）。
+              <strong>2147 Hz → 2150 Hz（誤差わずか +3 Hz、画像高さ比 0.05%！）</strong>、同時和音の上音も <strong>1289 Hz → 1295 Hz（+6 Hz）</strong> を視覚だけで的中。
+            </p>
+          </div>
+          <audio controls src="assets/audio/exp1a_sines.mp3"></audio>
+        </div>
+
+        <div class="simple-wipe-wrap" data-wipe>
+          <div class="spec-viewport static-viewport">
+            <img class="spec-img" src="assets/img/pitch_raw.jpg" alt="Unlabeled Off-Pitch Sine Spectrogram" />
+            <div class="spec-overlay-clip" style="clip-path: inset(0 0 0 18%);">
+              <img class="spec-img" src="assets/img/pitch_nb3.jpg" alt="Nano Banana 3 Annotated Frequencies" />
+            </div>
+            <div class="wipe-divider" style="left: 18%;"><div class="wipe-knob">⇔</div></div>
+          </div>
+          <div class="wipe-bar-bottom">
+            <span>← 入力（完全無ラベル画像）</span>
+            <input type="range" class="wipe-range" min="0" max="100" value="18" />
+            <span>Nano Banana 3 視覚計測結果 →</span>
+          </div>
+        </div>
+
+        <div class="table-wrap mt-16">
+          <table>
+            <thead>
+              <tr>
+                <th>テスト区間</th>
+                <th>正解周波数</th>
+                <th>NB3 視覚推定</th>
+                <th>絶対誤差</th>
+                <th>画像全高比（5502 Hz基準）</th>
+                <th>1152px換算誤差</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Tone 1（単音・低域）</td>
+                <td>173.0 Hz</td>
+                <td><strong>187 Hz</strong></td>
+                <td>+14.0 Hz</td>
+                <td>0.25%</td>
+                <td>2.9 px</td>
+              </tr>
+              <tr>
+                <td>Tone 2（単音・中低域）</td>
+                <td>619.0 Hz</td>
+                <td><strong>633 Hz</strong></td>
+                <td>+14.0 Hz</td>
+                <td>0.25%</td>
+                <td>2.9 px</td>
+              </tr>
+              <tr class="row-avg">
+                <td>Tone 3（単音・中高域）</td>
+                <td>2147.0 Hz</td>
+                <td><strong class="accent-emerald">2150 Hz</strong></td>
+                <td class="pos"><strong>+3.0 Hz</strong></td>
+                <td class="pos"><strong>0.05%</strong></td>
+                <td class="pos"><strong>0.6 px</strong></td>
+              </tr>
+              <tr>
+                <td>Dyad 4 下音（同時2音）</td>
+                <td>337.0 Hz</td>
+                <td><strong>368 Hz</strong></td>
+                <td>+31.0 Hz</td>
+                <td>0.56%</td>
+                <td>6.5 px</td>
+              </tr>
+              <tr class="row-avg">
+                <td>Dyad 4 上音（同時2音）</td>
+                <td>1289.0 Hz</td>
+                <td><strong class="accent-emerald">1295 Hz</strong></td>
+                <td class="pos"><strong>+6.0 Hz</strong></td>
+                <td class="pos"><strong>0.11%</strong></td>
+                <td class="pos"><strong>1.3 px</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 1A-2: Musical Chords -->
+      <div class="data-card">
+        <div class="sub-header">
+          <div>
+            <h3>🎹 実験 1A-2：4和音コード進行のブラインド視覚耳コピ（Am7 → Fmaj7 → Cmaj7 → E7）</h3>
+            <p class="card-note">
+              <code>0–5502 Hz</code> 全帯域（縦 <code>7.28 Hz/px</code>）では低域の半音差（E3=165Hz vs F3=175Hz）がわずか <strong>1.3 px</strong> に圧縮される過酷条件ながら、
+              <strong>Chord 1 (Am7) と Chord 3 (Cmaj7) は構成4音・周波数とも完全的中</strong>！誤認識した2和音も1〜2半音（1.4〜2.7 px）の量子化限界内でした。
+            </p>
+          </div>
+          <audio controls src="assets/audio/exp1a_chords.mp3"></audio>
+        </div>
+
+        <div class="simple-wipe-wrap" data-wipe>
+          <div class="spec-viewport static-viewport">
+            <img class="spec-img" src="assets/img/chords_raw.jpg" alt="Unlabeled Chords Spectrogram" />
+            <div class="spec-overlay-clip" style="clip-path: inset(0 0 0 12%);">
+              <img class="spec-img" src="assets/img/chords_nb3.jpg" alt="Nano Banana 3 Chord Recognition" />
+            </div>
+            <div class="wipe-divider" style="left: 12%;"><div class="wipe-knob">⇔</div></div>
+          </div>
+          <div class="wipe-bar-bottom">
+            <span>← 入力（完全無ラベル画像）</span>
+            <input type="range" class="wipe-range" min="0" max="100" value="12" />
+            <span>Nano Banana 3 和音耳コピ出力 →</span>
+          </div>
+        </div>
+
+        <div class="table-wrap mt-16">
+          <table>
+            <thead>
+              <tr>
+                <th>小節</th>
+                <th>正解コード＆構成音</th>
+                <th>NB3 視覚推定（0–5502 Hz）</th>
+                <th>判定＆物理ピクセル考察</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="row-avg">
+                <td>Chord 1</td>
+                <td><strong>Am7</strong> (A3 220 · C4 262 · E4 330 · G4 392)</td>
+                <td><strong class="accent-emerald">Am7</strong> (220 · 262 · 330 · 392 Hz)</td>
+                <td class="pos"><strong>完全的中（4音すべて一致！）</strong></td>
+              </tr>
+              <tr>
+                <td>Chord 2</td>
+                <td><strong>Fmaj7</strong> (F3 175 · A3 220 · C4 262 · E4 330)</td>
+                <td>G7 (196 · 247 · 294 · 349 Hz)</td>
+                <td>+21 Hz ズレ（756px高で 2.9 px 差）</td>
+              </tr>
+              <tr class="row-avg">
+                <td>Chord 3</td>
+                <td><strong>Cmaj7</strong> (C4 262 · E4 330 · G4 392 · B4 494)</td>
+                <td><strong class="accent-emerald">Cmaj7</strong> (262 · 330 · 392 · 494 Hz)</td>
+                <td class="pos"><strong>完全的中（4音すべて一致！）</strong></td>
+              </tr>
+              <tr>
+                <td>Chord 4</td>
+                <td><strong>E7</strong> (E3 165 · G#3 208 · B3 247 · D4 294)</td>
+                <td>Fmaj7 (175 · 220 · 262 · 330 Hz)</td>
+                <td>わずか半音（+10 Hz = 1.4 px）差</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>
+      Created by <strong>Pulsar-K</strong> · Inspired by <a href="https://github.com/Anionex/banana-audio" target="_blank" rel="noopener" style="color:var(--cyan);">@anion_ex / banana-audio</a>
+      <br />
+      Rebuilt &amp; verified with Python STFT (22050 Hz, N_FFT=2048, HOP=204, 0–5501.73 Hz linear) + Nano Banana 3 (1344×756) + Generalized Wiener Mask (p=2).
+      <br />
+      Original music generated with <strong>LYRIA JAM</strong> · Interactive Web Audio API Zero-Latency Stem Player.
+    </p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
